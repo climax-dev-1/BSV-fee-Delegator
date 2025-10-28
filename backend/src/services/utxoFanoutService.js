@@ -4,6 +4,7 @@ const { utils: redisUtils } = require('../config/redis');
 const logger = require('../utils/logger');
 const walletService = require('./walletService');
 const whatsOnChainService = require('./whatsOnChainService');
+const utxoPoolService = require('./utxoPoolService');
 const { 
   ValidationError, 
   BSVError, 
@@ -13,10 +14,10 @@ const {
 class UTXOFanoutService {
   constructor() {
     this.network = process.env.BSV_NETWORK === 'testnet' ? bsv.Networks.testnet : bsv.Networks.mainnet;
-    this.feeRate = parseFloat(process.env.BSV_FEE_RATE) || 0.5;
-    this.dustLimit = 546; // minimum UTXO value in satoshis
+    this.feeRate = parseFloat(process.env.BSV_FEE_RATE) || 0.05;
+    this.dustLimit = 16; // minimum UTXO value in satoshis
     this.maxOutputsPerTx = 1000; // maximum outputs per transaction
-    this.minFanoutAmount = 1000; // minimum amount for fanout
+    this.minFanoutAmount = 0; // no minimum total amount for fanout
   }
 
   // Create UTXO fanout request
@@ -26,6 +27,8 @@ class UTXOFanoutService {
         walletId,
         sourceUTXOs = [], // specific UTXOs to use, or empty for auto-selection
         fanoutPattern,
+        fanoutType = 'new-addresses', // 'new-addresses' or 'original-address'
+        useFeeDelegate = false, // Default: do NOT use fee delegation
         totalAmount,
         outputCount,
         outputAmount,
@@ -39,6 +42,10 @@ class UTXOFanoutService {
 
       if (!fanoutPattern || !['equal', 'custom', 'random'].includes(fanoutPattern)) {
         throw new ValidationError('Invalid fanout pattern');
+      }
+
+      if (!fanoutType || !['new-addresses', 'original-address'].includes(fanoutType)) {
+        throw new ValidationError('Invalid fanout type');
       }
 
       // Get user wallet
@@ -64,6 +71,8 @@ class UTXOFanoutService {
       // Generate fanout plan
       const fanoutPlan = await this.generateFanoutPlan({
         fanoutPattern,
+        fanoutType,
+        useFeeDelegate,
         totalAmount,
         outputCount,
         outputAmount,
@@ -79,6 +88,8 @@ class UTXOFanoutService {
         walletId,
         status: 'pending',
         fanoutPattern,
+        fanoutType,
+        useFeeDelegate,
         fanoutPlan,
         totalInputAmount: fanoutPlan.totalInputAmount,
         totalOutputAmount: fanoutPlan.totalOutputAmount,
@@ -91,7 +102,8 @@ class UTXOFanoutService {
       };
 
       // Store the request
-      await redisUtils.setex(`fanout:${requestId}`, 3600, fanoutRequest); // 1 hour
+      // await redisUtils.setex(`fanout:${requestId}`, 3600, fanoutRequest); // 1 hour
+      await redisUtils.set(`fanout:${requestId}`, fanoutRequest);
       await redisUtils.sadd(`user:${userId}:fanout_requests`, requestId);
 
       logger.logTransaction(requestId, 'fanout_request_created', {
@@ -114,6 +126,8 @@ class UTXOFanoutService {
     try {
       const {
         fanoutPattern,
+        fanoutType = 'new-addresses',
+        useFeeDelegate = false,
         totalAmount,
         outputCount,
         outputAmount,
@@ -156,14 +170,22 @@ class UTXOFanoutService {
       const transactions = await this.splitIntoTransactions(
         selectedUTXOs,
         outputs,
-        walletId
+        walletId,
+        fanoutType,
+        useFeeDelegate
       );
 
       // Calculate total fees
-      const totalFee = transactions.reduce((sum, tx) => sum + tx.estimatedFee, 0);
+      const totalFee = useFeeDelegate ? 0 : transactions.reduce((sum, tx) => sum + tx.estimatedFee, 0);
+
+      console.log("------------------------------");
+      console.log("totalInputAmount", totalInputAmount);
+      console.log("totalOutputAmount", totalOutputAmount);
+      console.log("totalFee", totalFee);
+      console.log("------------------------------");
 
       // Check if we have enough funds including fees
-      if (totalInputAmount < totalOutputAmount + totalFee) {
+      if (!useFeeDelegate && totalInputAmount < totalOutputAmount + totalFee) {
         throw new BSVError('Insufficient funds for fanout including fees', 'INSUFFICIENT_FUNDS');
       }
 
@@ -173,7 +195,8 @@ class UTXOFanoutService {
         totalOutputAmount,
         totalFee,
         totalOutputCount: outputs.length,
-        changeAmount: totalInputAmount - totalOutputAmount - totalFee
+        changeAmount: totalInputAmount - totalOutputAmount - (useFeeDelegate ? 0 : totalFee),
+        useFeeDelegate
       };
     } catch (error) {
       logger.logError(error, { action: 'generateFanoutPlan' });
@@ -267,15 +290,10 @@ class UTXOFanoutService {
         throw new ValidationError(`Output amount ${output.amount} is below dust limit ${this.dustLimit}`);
       }
     }
-
-    const totalAmount = outputs.reduce((sum, output) => sum + output.amount, 0);
-    if (totalAmount < this.minFanoutAmount) {
-      throw new ValidationError(`Total fanout amount ${totalAmount} is below minimum ${this.minFanoutAmount}`);
-    }
   }
 
   // Split outputs into multiple transactions
-  async splitIntoTransactions(selectedUTXOs, outputs, walletId) {
+  async splitIntoTransactions(selectedUTXOs, outputs, walletId, fanoutType = 'new-addresses', useFeeDelegate = true) {
     const transactions = [];
     let currentOutputs = [];
     let currentInputs = [];
@@ -296,16 +314,18 @@ class UTXOFanoutService {
 
       // Create transaction when we reach max outputs or end of outputs
       if (currentOutputs.length >= this.maxOutputsPerTx || i === outputs.length - 1) {
-        // Generate addresses for outputs
-        const outputsWithAddresses = await this.generateOutputAddresses(currentOutputs, walletId);
+        // Generate addresses for outputs based on fanout type
+        const outputsWithAddresses = fanoutType === 'original-address' 
+          ? await this.generateOutputAddressesForOriginal(currentOutputs, selectedUTXOs)
+          : await this.generateOutputAddresses(currentOutputs, walletId);
 
         // Estimate transaction fee
         const estimatedSize = this.estimateTransactionSize(currentInputs.length, outputsWithAddresses.length + 1); // +1 for change
-        const estimatedFee = Math.ceil(estimatedSize * this.feeRate);
+        const estimatedFee = useFeeDelegate ? 0 : Math.ceil(estimatedSize * this.feeRate);
 
-        // Calculate change
+        // Calculate change (don't deduct fee if using fee delegation)
         const totalOutput = outputsWithAddresses.reduce((sum, output) => sum + output.amount, 0);
-        const change = currentInputAmount - totalOutput - estimatedFee;
+        const change = currentInputAmount - totalOutput - (useFeeDelegate ? 0 : estimatedFee);
 
         transactions.push({
           inputs: [...currentInputs],
@@ -337,6 +357,28 @@ class UTXOFanoutService {
         ...output,
         address: addressData.address,
         path: addressData.path
+      });
+    }
+
+    return outputsWithAddresses;
+  }
+
+  // Generate addresses for outputs using original address (self-fanout)
+  async generateOutputAddressesForOriginal(outputs, sourceUTXOs) {
+    const outputsWithAddresses = [];
+    
+    // Use the first UTXO's address as the target address for all outputs
+    if (!sourceUTXOs || sourceUTXOs.length === 0) {
+      throw new ValidationError('No source UTXOs available for original address fanout');
+    }
+    
+    const originalAddress = sourceUTXOs[0].address;
+    
+    for (const output of outputs) {
+      outputsWithAddresses.push({
+        ...output,
+        address: originalAddress,
+        path: null // No path needed for existing address
       });
     }
 
@@ -380,8 +422,8 @@ class UTXOFanoutService {
         const txPlan = request.fanoutPlan.transactions[i];
         
         try {
-          const transaction = await this.buildFanoutTransaction(txPlan, request.walletId);
-          const txid = await this.broadcastTransaction(transaction);
+          const transaction = await this.buildFanoutTransaction(txPlan, request.walletId, request.useFeeDelegate);
+          const txid = await this.broadcastTransaction(transaction, request.useFeeDelegate);
 
           results.push({
             transactionIndex: i,
@@ -398,6 +440,37 @@ class UTXOFanoutService {
             transactionIndex: i,
             outputCount: txPlan.outputs.length
           });
+
+          // Remove spent UTXOs from pool
+          for (const input of txPlan.inputs) {
+            const utxoKey = `${input.tx_hash}:${input.tx_pos}`;
+            try {
+              await utxoPoolService.removeUTXOFromPool(utxoKey);
+            } catch (poolError) {
+              logger.logError(poolError, { 
+                action: 'removeSpentUTXOFromPool', 
+                utxoKey 
+              });
+            }
+          }
+
+          // Add new UTXOs to pool (outputs)
+          const newUTXOs = txPlan.outputs.map((output, index) => ({
+            tx_hash: txid,
+            tx_pos: index,
+            value: output.amount,
+            address: output.address
+          }));
+
+          try {
+            await utxoPoolService.addUTXOsToPool(newUTXOs, request.walletId, request.userId);
+          } catch (poolError) {
+            logger.logError(poolError, { 
+              action: 'addFanoutUTXOsToPool', 
+              txid,
+              outputCount: newUTXOs.length 
+            });
+          }
 
         } catch (error) {
           results.push({
@@ -461,7 +534,7 @@ class UTXOFanoutService {
   }
 
   // Build fanout transaction
-  async buildFanoutTransaction(txPlan, walletId) {
+  async buildFanoutTransaction(txPlan, walletId, useFeeDelegate = false) {
     try {
       const transaction = new bsv.Transaction();
 
@@ -517,14 +590,19 @@ class UTXOFanoutService {
         transaction.to(output.address, output.amount);
       }
 
+      console.log("===============================");
+      console.log(txPlan.change);
+      console.log("===============================");
       // Add change output if needed
       if (txPlan.change > 0) {
         const changeAddress = await walletService.generateNewAddress(walletId, true);
         transaction.to(changeAddress.address, txPlan.change);
       }
 
-      // Set fee
-      transaction.fee(txPlan.estimatedFee);
+      // Set fee only if not using fee delegation
+      if (!useFeeDelegate) {
+        transaction.fee(txPlan.estimatedFee);
+      }
 
       // Sign transaction with all private keys
       for (const privateKey of privateKeys) {
@@ -539,7 +617,7 @@ class UTXOFanoutService {
   }
 
   // Broadcast transaction
-  async broadcastTransaction(transaction) {
+  async broadcastTransaction(transaction, useFeeDelegate = true) {
     try {
       const txHex = transaction.toString();
       const txid = await whatsOnChainService.broadcastTransaction(txHex);
@@ -677,6 +755,8 @@ class UTXOFanoutService {
         walletId,
         sourceUTXOs = [],
         fanoutPattern,
+        fanoutType = 'new-addresses',
+        useFeeDelegate = true,
         totalAmount,
         outputCount,
         outputAmount,
@@ -690,6 +770,10 @@ class UTXOFanoutService {
 
       if (!fanoutPattern || !['equal', 'custom', 'random'].includes(fanoutPattern)) {
         throw new ValidationError('Invalid fanout pattern');
+      }
+
+      if (!fanoutType || !['new-addresses', 'original-address'].includes(fanoutType)) {
+        throw new ValidationError('Invalid fanout type');
       }
 
       // Get user wallet
@@ -713,6 +797,8 @@ class UTXOFanoutService {
       // Generate fanout plan
       const fanoutPlan = await this.generateFanoutPlan({
         fanoutPattern,
+        fanoutType,
+        useFeeDelegate,
         totalAmount,
         outputCount,
         outputAmount,

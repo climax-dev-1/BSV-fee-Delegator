@@ -174,11 +174,33 @@ const redisUtils = {
     }
   },
 
+  async hmset(key, data) {
+    try {
+      const fields = {};
+      for (const [field, value] of Object.entries(data)) {
+        fields[field] = JSON.stringify(value);
+      }
+      return await client.hSet(key, fields);
+    } catch (error) {
+      logger.error('Redis HMSET error:', error);
+      throw error;
+    }
+  },
+
   async hdel(key, field) {
     try {
       return await client.hDel(key, field);
     } catch (error) {
       logger.error('Redis HDEL error:', error);
+      throw error;
+    }
+  },
+
+  async hkeys(key) {
+    try {
+      return await client.hKeys(key);
+    } catch (error) {
+      logger.error('Redis HKEYS error:', error);
       throw error;
     }
   },
@@ -266,6 +288,76 @@ const redisUtils = {
       return await client.sIsMember(key, JSON.stringify(member));
     } catch (error) {
       logger.error('Redis SISMEMBER error:', error);
+      throw error;
+    }
+  },
+
+  // Sorted set operations
+  async zadd(key, score, member) {
+    try {
+      return await client.zAdd(key, { score, value: member });
+    } catch (error) {
+      logger.error('Redis ZADD error:', error);
+      throw error;
+    }
+  },
+
+  async zrem(key, member) {
+    try {
+      return await client.zRem(key, member);
+    } catch (error) {
+      logger.error('Redis ZREM error:', error);
+      throw error;
+    }
+  },
+
+  async zrangebyscore(key, min, max, ...args) {
+    try {
+      return await client.zRangeByScore(key, min, max, ...args);
+    } catch (error) {
+      logger.error('Redis ZRANGEBYSCORE error:', error);
+      throw error;
+    }
+  },
+
+  async zrevrange(key, start, stop) {
+    try {
+      return await client.zRevRange(key, start, stop);
+    } catch (error) {
+      logger.error('Redis ZREVRANGE error:', error);
+      throw error;
+    }
+  },
+
+  // Hash length
+  async hlen(key) {
+    try {
+      return await client.hLen(key);
+    } catch (error) {
+      logger.error('Redis HLEN error:', error);
+      throw error;
+    }
+  },
+
+  // Keys pattern
+  async keys(pattern) {
+    try {
+      return await client.keys(pattern);
+    } catch (error) {
+      logger.error('Redis KEYS error:', error);
+      throw error;
+    }
+  },
+
+  // Quit connection
+  async quit() {
+    try {
+      if (isConnected) {
+        await client.quit();
+        isConnected = false;
+      }
+    } catch (error) {
+      logger.error('Redis QUIT error:', error);
       throw error;
     }
   }

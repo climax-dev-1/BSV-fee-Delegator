@@ -1,6 +1,7 @@
 const logger = require('../utils/logger');
 const whatsOnChainService = require('./whatsOnChainService');
 const walletService = require('./walletService');
+const utxoPoolService = require('./utxoPoolService');
 const { utils: redisUtils } = require('../config/redis');
 const { 
   ValidationError, 
@@ -464,6 +465,74 @@ class TransactionService {
       return stats;
     } catch (error) {
       logger.logError(error, { action: 'getTransactionStats', userId });
+      throw error;
+    }
+  }
+
+  // Monitor and sync new transactions for a wallet
+  async monitorWalletTransactions(walletId, userId) {
+    try {
+      const wallet = await walletService.getWallet(walletId, userId);
+      if (!wallet) {
+        throw new NotFoundError('Wallet not found');
+      }
+
+      const transactions = await this.getWalletTransactions(walletId, userId, { 
+        limit: 10,
+        sort: 'time:desc' 
+      });
+
+      // Sync wallet UTXOs to pool instead of monitoring individual transactions
+      try {
+        await utxoPoolService.syncWalletUTXOs(walletId, userId);
+      } catch (error) {
+        logger.logError(error, { 
+          action: 'syncWalletUTXOs', 
+          walletId 
+        });
+      }
+
+      return {
+        monitored: transactions.length,
+        walletId
+      };
+    } catch (error) {
+      logger.logError(error, { action: 'monitorWalletTransactions', walletId });
+      throw error;
+    }
+  }
+
+  // Monitor all user wallet transactions
+  async monitorAllUserTransactions(userId) {
+    try {
+      const wallets = await walletService.getUserWallets(userId);
+      const results = {
+        monitored: 0,
+        failed: 0,
+        wallets: []
+      };
+
+      for (const wallet of wallets) {
+        try {
+          const result = await this.monitorWalletTransactions(wallet.id, userId);
+          results.monitored += result.monitored;
+          results.wallets.push({
+            walletId: wallet.id,
+            walletName: wallet.name,
+            monitored: result.monitored
+          });
+        } catch (error) {
+          results.failed++;
+          logger.logError(error, { 
+            action: 'monitorWalletTransactions', 
+            walletId: wallet.id 
+          });
+        }
+      }
+
+      return results;
+    } catch (error) {
+      logger.logError(error, { action: 'monitorAllUserTransactions', userId });
       throw error;
     }
   }

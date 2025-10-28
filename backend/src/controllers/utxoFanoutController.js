@@ -193,9 +193,9 @@ class UTXOFanoutController {
         validation.valid = false;
         validation.errors.push('Output count must be greater than 0');
       }
-      if (!outputAmount || outputAmount < 546) {
+      if (!outputAmount || outputAmount < 16) {
         validation.valid = false;
-        validation.errors.push('Output amount must be at least 546 satoshis');
+        validation.errors.push('Output amount must be at least 16 satoshis');
       }
     }
 
@@ -205,9 +205,9 @@ class UTXOFanoutController {
         validation.errors.push('Custom amounts array is required');
       } else {
         for (let i = 0; i < customAmounts.length; i++) {
-          if (customAmounts[i] < 546) {
+          if (customAmounts[i] < 16) {
             validation.valid = false;
-            validation.errors.push(`Output ${i + 1} amount must be at least 546 satoshis`);
+            validation.errors.push(`Output ${i + 1} amount must be at least 16 satoshis`);
           }
         }
       }
@@ -218,7 +218,7 @@ class UTXOFanoutController {
         validation.valid = false;
         validation.errors.push('Output count must be greater than 0');
       }
-      if (!totalAmount || totalAmount < outputCount * 546) {
+      if (!totalAmount || totalAmount < outputCount * 16) {
         validation.valid = false;
         validation.errors.push('Total amount too small for requested output count');
       }

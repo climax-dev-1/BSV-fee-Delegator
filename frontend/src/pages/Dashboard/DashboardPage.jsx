@@ -9,9 +9,10 @@ import {
   ChartBarIcon,
   PlusIcon,
   ArrowTrendingUpIcon,
-  ArrowTrendingDownIcon
+  ArrowTrendingDownIcon,
+  CubeIcon
 } from '@heroicons/react/24/outline'
-import { walletAPI, feeDelegationAPI, utxoFanoutAPI, blockchainAPI } from '../../services/api'
+import { walletAPI, feeDelegationAPI, utxoFanoutAPI, utxoPoolAPI, blockchainAPI } from '../../services/api'
 import { useAuthStore } from '../../stores/authStore'
 import LoadingSpinner from '../../components/UI/LoadingSpinner'
 
@@ -46,10 +47,19 @@ const DashboardPage = () => {
     }
   )
 
+  const { data: poolStats, isLoading: poolStatsLoading } = useQuery(
+    'utxo-pool-stats',
+    utxoPoolAPI.getStats,
+    { 
+      select: data => data.data.stats,
+      refetchInterval: 30000 // Refetch every 30 seconds
+    }
+  )
+
   // Calculate totals
-  const totalBalance = wallets?.reduce((sum, wallet) => sum + wallet.balance, 0)
+  const totalBalance = wallets?.reduce((sum, wallet) => sum + (wallet.balance || 0), 0) || 0
   const totalWallets = wallets?.length || 0
-  const activeWallets = wallets?.filter(wallet => wallet.balance > 0).length
+  const activeWallets = wallets?.filter(wallet => wallet.balance > 0).length || 0
 
   const stats = [
     {
@@ -83,6 +93,14 @@ const DashboardPage = () => {
       icon: ArrowsRightLeftIcon,
       color: 'accent',
       trend: { value: '+3', positive: true }
+    },
+    {
+      name: 'UTXO Pool',
+      value: poolStats?.totalUTXOs || 0,
+      subValue: `${((poolStats?.totalAmount || 0) / 100000000).toFixed(8)} BSV`,
+      icon: CubeIcon,
+      color: 'success',
+      trend: { value: `${poolStats?.availableUTXOs || 0} available`, positive: true }
     }
   ]
 

@@ -13,11 +13,12 @@ router.use(authenticateToken, validateSession);
 const createFanoutRequestValidation = [
   body('walletId').isUUID().withMessage('Valid wallet ID is required'),
   body('fanoutPattern').isIn(['equal', 'custom', 'random']).withMessage('Invalid fanout pattern'),
+  body('fanoutType').optional().isIn(['new-addresses', 'original-address']).withMessage('Invalid fanout type'),
   body('outputCount').optional().isInt({ min: 1, max: 10000 }).withMessage('Output count must be between 1 and 10000'),
   body('totalAmount').optional().isInt({ min: 1000 }).withMessage('Total amount must be at least 1000 satoshis'),
-  body('outputAmount').optional().isInt({ min: 546 }).withMessage('Output amount must be at least 546 satoshis'),
+  body('outputAmount').optional().isInt({ min: 16 }).withMessage('Output amount must be at least 16 satoshis'),
   body('customAmounts').optional().isArray().withMessage('Custom amounts must be an array'),
-  body('customAmounts.*').optional().isInt({ min: 546 }).withMessage('Each custom amount must be at least 546 satoshis'),
+  body('customAmounts.*').optional().isInt({ min: 16 }).withMessage('Each custom amount must be at least 16 satoshis'),
   body('sourceUTXOs').optional().isArray().withMessage('Source UTXOs must be an array'),
   body('metadata').optional().isObject().withMessage('Metadata must be an object')
 ];
@@ -35,7 +36,7 @@ const validateFanoutValidation = [
   body('fanoutPattern').isIn(['equal', 'custom', 'random']).withMessage('Invalid fanout pattern'),
   body('outputCount').optional().isInt({ min: 1, max: 10000 }).withMessage('Output count must be between 1 and 10000'),
   body('totalAmount').optional().isInt({ min: 1000 }).withMessage('Total amount must be at least 1000 satoshis'),
-  body('outputAmount').optional().isInt({ min: 546 }).withMessage('Output amount must be at least 546 satoshis'),
+  body('outputAmount').optional().isInt({ min: 16 }).withMessage('Output amount must be at least 16 satoshis'),
   body('customAmounts').optional().isArray().withMessage('Custom amounts must be an array')
 ];
 
@@ -61,6 +62,9 @@ const validateFanoutValidation = [
  *         fanoutPattern:
  *           type: string
  *           enum: [equal, custom, random]
+ *         fanoutType:
+ *           type: string
+ *           enum: [new-addresses, original-address]
  *         totalOutputAmount:
  *           type: number
  *           description: Total output amount in satoshis
@@ -110,6 +114,11 @@ const validateFanoutValidation = [
  *                 type: string
  *                 enum: [equal, custom, random]
  *                 description: Fanout distribution pattern
+ *               fanoutType:
+ *                 type: string
+ *                 enum: [new-addresses, original-address]
+ *                 description: Fanout type - new-addresses creates new addresses, original-address uses the source address
+ *                 default: new-addresses
  *               outputCount:
  *                 type: number
  *                 minimum: 1
@@ -121,13 +130,13 @@ const validateFanoutValidation = [
  *                 description: Total amount to distribute (for random pattern)
  *               outputAmount:
  *                 type: number
- *                 minimum: 546
+ *                 minimum: 16
  *                 description: Amount per output (for equal pattern)
  *               customAmounts:
  *                 type: array
  *                 items:
  *                   type: number
- *                   minimum: 546
+ *                   minimum: 16
  *                 description: Custom amounts array (for custom pattern)
  *               sourceUTXOs:
  *                 type: array
@@ -270,6 +279,10 @@ router.post('/requests/:requestId/cancel', requestIdValidation, validate, utxoFa
  *               fanoutPattern:
  *                 type: string
  *                 enum: [equal, custom, random]
+ *               fanoutType:
+ *                 type: string
+ *                 enum: [new-addresses, original-address]
+ *                 default: new-addresses
  *               outputCount:
  *                 type: number
  *               totalAmount:

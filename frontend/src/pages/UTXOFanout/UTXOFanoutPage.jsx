@@ -333,7 +333,7 @@ const RequestCard = ({
                 )}
               </div>
               <p className="text-sm text-secondary-600 mt-1">
-                Pattern: {request.fanoutPattern} • ID: {request.id}
+                Pattern: {request.fanoutPattern} • Type: {request.fanoutType === 'original-address' ? 'Original Address' : 'New Addresses'} • ID: {request.id}
               </p>
               <div className="mt-3 grid grid-cols-2 gap-4 text-sm">
                 <div>
@@ -350,8 +350,8 @@ const RequestCard = ({
                 </div>
                 <div>
                   <span className="text-secondary-500">Total Fee:</span>
-                  <span className="ml-2 font-medium text-secondary-900">
-                    {(request.totalFee / 100000000).toFixed(8)} BSV
+                  <span className="ml-2 font-medium text-success-600">
+                    Fee Delegated
                   </span>
                 </div>
                 <div>

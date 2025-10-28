@@ -10,6 +10,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
   const [formData, setFormData] = useState({
     walletId: '',
     fanoutPattern: 'equal',
+    fanoutType: 'new-addresses',
     outputCount: '',
     totalAmount: '',
     outputAmount: '',
@@ -40,6 +41,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
     const data = {
       walletId: formData.walletId,
       fanoutPattern: formData.fanoutPattern,
+      fanoutType: formData.fanoutType,
       metadata: formData.metadata
     }
 
@@ -159,8 +161,8 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
           newErrors.outputCount = 'Output count cannot exceed 10,000'
         }
 
-        if (!formData.outputAmount || parseFloat(formData.outputAmount) < 0.00000546) {
-          newErrors.outputAmount = 'Output amount must be at least 546 satoshis (0.00000546 BSV)'
+        if (!formData.outputAmount || parseFloat(formData.outputAmount) < 0.00000016) {
+          newErrors.outputAmount = 'Output amount must be at least 16 satoshis (0.00000016 BSV)'
         }
         break
 
@@ -170,8 +172,8 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
           newErrors.customAmounts = 'At least one custom amount is required'
         } else {
           formData.customAmounts.forEach((amount, index) => {
-            if (amount && parseFloat(amount) < 0.00000546) {
-              newErrors[`customAmount_${index}`] = 'Amount must be at least 546 satoshis'
+            if (amount && parseFloat(amount) < 0.00000016) {
+              newErrors[`customAmount_${index}`] = 'Amount must be at least 16 satoshis'
             }
           })
         }
@@ -184,9 +186,9 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
           newErrors.outputCount = 'Output count cannot exceed 10,000'
         }
 
-        if (!formData.totalAmount || parseFloat(formData.totalAmount) < 0.00000546) {
-          newErrors.totalAmount = 'Total amount must be at least 546 satoshis'
-        } else if (formData.outputCount && parseFloat(formData.totalAmount) < parseInt(formData.outputCount) * 0.00000546) {
+        if (!formData.totalAmount) {
+          newErrors.totalAmount = 'Please enter a total amount'
+        } else if (formData.outputCount && parseFloat(formData.totalAmount) < parseInt(formData.outputCount) * 0.00000016) {
           newErrors.totalAmount = 'Total amount too small for the number of outputs'
         }
         break
@@ -208,6 +210,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
     setFormData({
       walletId: '',
       fanoutPattern: 'equal',
+      fanoutType: 'new-addresses',
       outputCount: '',
       totalAmount: '',
       outputAmount: '',
@@ -346,6 +349,51 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
                         </p>
                       </div>
 
+                      {/* Fanout Type */}
+                      <div>
+                        <label className="form-label">
+                          Fanout Type *
+                        </label>
+                        <div className="space-y-3">
+                          <label className="flex items-start space-x-3 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="fanoutType"
+                              value="new-addresses"
+                              checked={formData.fanoutType === 'new-addresses'}
+                              onChange={handleChange}
+                              className="mt-0.5 h-4 w-4 text-primary-600 focus:ring-primary-500 border-secondary-300"
+                            />
+                            <div>
+                              <span className="block text-sm font-medium text-secondary-900">
+                                Generate to New Addresses
+                              </span>
+                              <span className="block text-xs text-secondary-600">
+                                Create new addresses for each output (recommended for privacy)
+                              </span>
+                            </div>
+                          </label>
+                          <label className="flex items-start space-x-3 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="fanoutType"
+                              value="original-address"
+                              checked={formData.fanoutType === 'original-address'}
+                              onChange={handleChange}
+                              className="mt-0.5 h-4 w-4 text-primary-600 focus:ring-primary-500 border-secondary-300"
+                            />
+                            <div>
+                              <span className="block text-sm font-medium text-secondary-900">
+                                Generate to Original Address
+                              </span>
+                              <span className="block text-xs text-secondary-600">
+                                Send all outputs back to the source address (self-fanout)
+                              </span>
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+
                       {/* Pattern-specific fields */}
                       {formData.fanoutPattern === 'equal' && (
                         <div className="grid grid-cols-2 gap-4">
@@ -378,7 +426,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
                               name="outputAmount"
                               type="number"
                               step="0.00000001"
-                              min="0.00000546"
+                              min="0.00000016"
                               required
                               className={`form-input ${errors.outputAmount ? 'border-error-300 focus:border-error-500 focus:ring-error-500' : ''}`}
                               placeholder="0.00100000"
@@ -411,7 +459,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
                                 <input
                                   type="number"
                                   step="0.00000001"
-                                  min="0.00000546"
+                                  min="0.00000016"
                                   className={`form-input flex-1 ${errors[`customAmount_${index}`] ? 'border-error-300 focus:border-error-500 focus:ring-error-500' : ''}`}
                                   placeholder="0.00100000"
                                   value={amount}
@@ -466,7 +514,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
                               name="totalAmount"
                               type="number"
                               step="0.00000001"
-                              min="0.00000546"
+                              min="0.00000016"
                               required
                               className={`form-input ${errors.totalAmount ? 'border-error-300 focus:border-error-500 focus:ring-error-500' : ''}`}
                               placeholder="0.10000000"
@@ -542,7 +590,8 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
                               <div>
                                 <span className="text-secondary-600">Total Fee:</span>
                                 <p className="font-medium text-secondary-900">
-                                  {preview.totalFee ? (preview.totalFee / 100000000).toFixed(8) : 'N/A'} BSV
+                                  <span className="text-success-600">Fee Delegated</span>
+                                  <span className="text-xs text-secondary-500 block">No fees deducted</span>
                                 </p>
                               </div>
                               <div>
@@ -566,7 +615,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
                                         <span>{tx.outputs?.length || 0} outputs</span>
                                       </div>
                                       <div className="flex justify-between text-secondary-600">
-                                        <span>Fee: {tx.estimatedFee ? (tx.estimatedFee / 100000000).toFixed(8) : 'N/A'} BSV</span>
+                                        <span>Fee: <span className="text-success-600">Delegated</span></span>
                                         <span>Size: ~{tx.estimatedSize || 'N/A'} bytes</span>
                                       </div>
                                     </div>
@@ -589,7 +638,7 @@ const CreateFanoutModal = ({ isOpen, onClose, onSuccess, wallets, patterns }) =>
                                         <span>{tx.outputs?.length || 0} outputs</span>
                                       </div>
                                       <div className="flex justify-between text-secondary-600">
-                                        <span>Fee: {tx.estimatedFee ? (tx.estimatedFee / 100000000).toFixed(8) : 'N/A'} BSV</span>
+                                        <span>Fee: <span className="text-success-600">Delegated</span></span>
                                         <span>Size: ~{tx.estimatedSize || 'N/A'} bytes</span>
                                       </div>
                                     </div>

@@ -4,6 +4,7 @@ const walletRoutes = require('./walletRoutes');
 const transactionRoutes = require('./transactionRoutes');
 const feeDelegationRoutes = require('./feeDelegationRoutes');
 const utxoFanoutRoutes = require('./utxoFanoutRoutes');
+const utxoPoolRoutes = require('./utxoPoolRoutes');
 const blockchainRoutes = require('./blockchainRoutes');
 const adminRoutes = require('./adminRoutes');
 
@@ -21,6 +22,7 @@ router.get('/', (req, res) => {
       transactions: '/api/transactions',
       feeDelegation: '/api/fee-delegation',
       utxoFanout: '/api/utxo-fanout',
+      utxoPool: '/api/utxo-pool',
       blockchain: '/api/blockchain',
       admin: '/api/admin'
     },
@@ -36,6 +38,7 @@ router.use('/wallets', walletRoutes);
 router.use('/transactions', transactionRoutes);
 router.use('/fee-delegation', feeDelegationRoutes);
 router.use('/utxo-fanout', utxoFanoutRoutes);
+router.use('/utxo-pool', utxoPoolRoutes);
 router.use('/blockchain', blockchainRoutes);
 router.use('/admin', adminRoutes);
 

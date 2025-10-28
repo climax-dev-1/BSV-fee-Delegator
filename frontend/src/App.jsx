@@ -13,6 +13,7 @@ import WalletsPage from './pages/Wallets/WalletsPage'
 import WalletDetailPage from './pages/Wallets/WalletDetailPage'
 import FeeDelegationPage from './pages/FeeDelegation/FeeDelegationPage'
 import UTXOFanoutPage from './pages/UTXOFanout/UTXOFanoutPage'
+import UTXOPoolPage from './pages/UTXOPool/UTXOPoolPage'
 import TransactionsPage from './pages/Transactions/TransactionsPage'
 import SettingsPage from './pages/Settings/SettingsPage'
 import ProfilePage from './pages/Profile/ProfilePage'
@@ -56,6 +57,9 @@ function App() {
           
           {/* UTXO fanout routes */}
           <Route path="utxo-fanout" element={<UTXOFanoutPage />} />
+          
+          {/* UTXO pool routes */}
+          <Route path="utxo-pool" element={<UTXOPoolPage />} />
           
           {/* Transaction routes */}
           <Route path="transactions" element={<TransactionsPage />} />

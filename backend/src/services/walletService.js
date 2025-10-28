@@ -200,6 +200,8 @@ class WalletService {
         addressCount: wallet.addresses.length
       });
 
+      // Note: UTXO pool sync is handled by the sync job to avoid circular dependencies
+
       // Return wallet without sensitive data
       const { encryptedMnemonic: _, ...walletWithoutMnemonic } = wallet;
       return walletWithoutMnemonic;
@@ -253,6 +255,8 @@ class WalletService {
         name: walletName,
         addressCount: wallet.addresses.length
       });
+
+      // Note: UTXO pool sync is handled by the sync job to avoid circular dependencies
 
       // Return wallet without sensitive data
       const { encryptedXprv: _, ...walletWithoutXprv } = wallet;
@@ -474,27 +478,53 @@ class WalletService {
         throw new NotFoundError('Wallet not found');
       }
 
-      const allUTXOs = [];
+      // 1) Try Redis UTXO pool first
+      try {
+        const walletPoolKey = `utxo:pool:by_wallet:${walletId}`;
+        const utxoKeys = await redisUtils.smembers(walletPoolKey);
 
-      // Get UTXOs for each address
+        if (utxoKeys && utxoKeys.length > 0) {
+          const poolUTXOs = [];
+
+          for (const utxoKey of utxoKeys) {
+            // utxoKey format: `${tx_hash}:${tx_pos}`
+            const raw = await redisUtils.hget('utxo:pool', utxoKey);
+            if (!raw) continue;
+            const utxo = JSON.parse(raw);
+
+            // Enrich with privateKey/path from wallet address list
+            const addrMeta = wallet.addresses.find(a => a.address === utxo.address);
+            poolUTXOs.push({
+              ...utxo,
+              privateKey: addrMeta?.privateKey,
+              path: addrMeta?.path
+            });
+          }
+
+          // Return immediately if we have any from pool
+          if (poolUTXOs.length > 0) {
+            return poolUTXOs;
+          }
+        }
+      } catch (poolError) {
+        // If pool read fails, log and fall back to chain
+        logger.logError(poolError, { action: 'getWalletUTXOs:pool', walletId });
+      }
+
+      // 2) Fallback: fetch from chain for each address
+      const allUTXOs = [];
       for (const address of wallet.addresses) {
         try {
           const utxos = await whatsOnChainService.getAddressUTXOs(address.address);
-          
-          // Add address info to each UTXO
           const addressUTXOs = utxos.map(utxo => ({
             ...utxo,
             address: address.address,
             privateKey: address.privateKey,
             path: address.path
           }));
-
           allUTXOs.push(...addressUTXOs);
         } catch (error) {
-          logger.logError(error, { 
-            action: 'getWalletUTXOs', 
-            address: address.address 
-          });
+          logger.logError(error, { action: 'getWalletUTXOs', address: address.address });
         }
       }
 

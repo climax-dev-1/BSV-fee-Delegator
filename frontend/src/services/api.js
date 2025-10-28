@@ -189,4 +189,18 @@ export const adminAPI = {
   setMaintenance: (data) => api.post('/admin/maintenance', data),
 }
 
+// UTXO Pool API
+export const utxoPoolAPI = {
+  getStats: () => api.get('/utxo-pool/stats'),
+  syncWallet: (walletId) => api.post(`/utxo-pool/sync/wallet/${walletId}`),
+  syncAll: () => api.post('/utxo-pool/sync/all'),
+  getSyncStatus: () => api.get('/utxo-pool/sync/status'),
+  triggerSync: () => api.post('/utxo-pool/sync/trigger'),
+  recalculateStats: () => api.post('/utxo-pool/stats/recalculate'),
+  getAvailable: (params) => api.get('/utxo-pool/available', { params }),
+  reserve: (data) => api.post('/utxo-pool/reserve', data),
+  release: (data) => api.post('/utxo-pool/release', data),
+  remove: (data) => api.post('/utxo-pool/remove', data),
+}
+
 export default api

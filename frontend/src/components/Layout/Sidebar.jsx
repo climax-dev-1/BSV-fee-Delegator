@@ -11,7 +11,8 @@ import {
   Cog6ToothIcon,
   UserIcon,
   ChartBarIcon,
-  DocumentTextIcon
+  DocumentTextIcon,
+  CubeIcon
 } from '@heroicons/react/24/outline'
 import { clsx } from 'clsx'
 
@@ -20,6 +21,7 @@ const navigation = [
   { name: 'Wallets', href: '/wallets', icon: WalletIcon },
   { name: 'Fee Delegation', href: '/fee-delegation', icon: CurrencyDollarIcon },
   { name: 'UTXO Fanout', href: '/utxo-fanout', icon: ArrowsRightLeftIcon },
+  { name: 'UTXO Pool', href: '/utxo-pool', icon: CubeIcon },
   { name: 'Transactions', href: '/transactions', icon: ClockIcon },
 ]
 

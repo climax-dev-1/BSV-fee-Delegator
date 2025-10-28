@@ -15,6 +15,7 @@ const { errorHandler } = require('./middleware/errorHandler');
 const { setupSwagger } = require('./config/swagger');
 const { setupMetrics } = require('./config/metrics');
 const { setupWebSocket } = require('./websocket/socketHandler');
+const utxoSyncJob = require('./jobs/utxoSyncJob');
 // const createDefaultUser = require('./utils/createDefaultUser');
 
 const app = express();
@@ -100,6 +101,9 @@ const HOST = process.env.HOST || 'localhost';
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down gracefully');
   
+  // Stop UTXO sync job
+  utxoSyncJob.stop();
+  
   server.close(() => {
     logger.info('HTTP server closed');
     
@@ -116,6 +120,9 @@ process.on('SIGTERM', async () => {
 
 process.on('SIGINT', async () => {
   logger.info('SIGINT received, shutting down gracefully');
+  
+  // Stop UTXO sync job
+  utxoSyncJob.stop();
   
   server.close(() => {
     logger.info('HTTP server closed');
@@ -143,6 +150,14 @@ server.listen(PORT, HOST, async () => {
     logger.info('✅ Redis connection established');
   } catch (error) {
     logger.error('❌ Redis connection failed:', error.message);
+  }
+
+  // Start UTXO sync job
+  try {
+    utxoSyncJob.start();
+    logger.info('✅ UTXO sync job started');
+  } catch (error) {
+    logger.error('❌ Failed to start UTXO sync job:', error.message);
   }
 });
 

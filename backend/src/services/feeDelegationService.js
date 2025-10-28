@@ -4,6 +4,7 @@ const { utils: redisUtils } = require('../config/redis');
 const logger = require('../utils/logger');
 const walletService = require('./walletService');
 const whatsOnChainService = require('./whatsOnChainService');
+const transactionBroadcastService = require('./transactionBroadcastService');
 const { 
   ValidationError, 
   BSVError, 
@@ -235,7 +236,7 @@ class FeeDelegationService {
       const fee = request.estimatedFee;
       const change = totalInput - totalOutput - fee;
 
-      if (change > 546) { // Dust limit
+      if (change > 16) { // Dust limit
         // Generate change address from wallet
         const wallet = await walletService.getWallet(request.walletId, request.userId);
         const changeAddress = await walletService.generateNewAddress(request.walletId, true);
@@ -310,7 +311,7 @@ class FeeDelegationService {
       }
 
       // Select UTXO for fee payment
-      const feeUTXO = delegatorUTXOs.find(utxo => utxo.value >= request.estimatedFee + 546); // fee + dust
+      const feeUTXO = delegatorUTXOs.find(utxo => utxo.value >= request.estimatedFee + 16); // fee + dust
       
       if (!feeUTXO) {
         throw new BSVError('Fee delegator has insufficient funds');
@@ -327,7 +328,7 @@ class FeeDelegationService {
 
       // Add change output for delegator if needed
       const delegatorChange = feeUTXO.value - request.estimatedFee;
-      if (delegatorChange > 546) {
+      if (delegatorChange > 16) {
         transaction.to(delegatorAddress, delegatorChange);
       }
 
@@ -348,14 +349,14 @@ class FeeDelegationService {
   async broadcastTransaction(transaction) {
     try {
       const txHex = transaction.toString();
-      const txid = await whatsOnChainService.broadcastTransaction(txHex);
-
-      logger.logTransaction(txid, 'transaction_broadcast', {
-        size: txHex.length / 2,
+      
+      // Use transaction broadcast service to handle UTXO pool updates
+      const result = await transactionBroadcastService.broadcastTransaction(txHex, {
+        type: 'fee_delegation',
         fee: transaction.getFee()
       });
 
-      return txid;
+      return result.txid;
     } catch (error) {
       logger.logError(error, { action: 'broadcastTransaction' });
       throw new BSVError('Failed to broadcast transaction');

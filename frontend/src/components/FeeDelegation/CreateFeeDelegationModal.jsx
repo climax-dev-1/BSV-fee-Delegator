@@ -116,8 +116,8 @@ const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
         const amount = parseFloat(output.amount)
         if (isNaN(amount) || amount <= 0) {
           newErrors[`output_${index}_amount`] = 'Amount must be greater than 0'
-        } else if (amount < 0.00000546) {
-          newErrors[`output_${index}_amount`] = 'Amount must be at least 546 satoshis (0.00000546 BSV)'
+        } else if (amount < 0.00000016) {
+          newErrors[`output_${index}_amount`] = 'Amount must be at least 16 satoshis (0.00000016 BSV)'
         }
       }
     })
@@ -305,7 +305,7 @@ const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
                               <input
                                 type="number"
                                 step="0.00000001"
-                                min="0.00000546"
+                                min="0.00000016"
                                 className={`form-input ${errors[`output_${index}_amount`] ? 'border-error-300 focus:border-error-500 focus:ring-error-500' : ''}`}
                                 placeholder="0.00000000"
                                 value={output.amount}
