@@ -12,6 +12,7 @@ router.use(authenticateToken, validateSession);
 // Validation rules
 const createRequestValidation = [
   body('walletId').isUUID().withMessage('Valid wallet ID is required'),
+  body('delegatorWalletId').optional().isUUID().withMessage('Delegator wallet ID must be valid UUID'),
   body('outputs').isArray({ min: 1 }).withMessage('At least one output is required'),
   body('outputs.*.address').notEmpty().withMessage('Output address is required'),
   body('outputs.*.amount').isInt({ min: 1 }).withMessage('Output amount must be positive'),

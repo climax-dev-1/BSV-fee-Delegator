@@ -30,7 +30,7 @@ const FeeDelegationPage = () => {
       status: filter !== 'all' ? filter : undefined 
     }),
     { 
-      select: data => data.data.requests,
+      select: data => data.data.data.requests,
       refetchInterval: 30000
     }
   )
@@ -66,6 +66,20 @@ const FeeDelegationPage = () => {
     }
   )
 
+  // Process request mutation
+  const processRequestMutation = useMutation(
+    ({ requestId, userSignedTx }) => feeDelegationAPI.processRequest(requestId, userSignedTx ? { userSignedTx } : {}),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries('fee-delegation-requests')
+        toast.success('Processing started')
+      },
+      onError: (error) => {
+        toast.error(error.response?.data?.error || 'Failed to start processing')
+      }
+    }
+  )
+
   const handleViewDetails = (request) => {
     setSelectedRequest(request)
     setDetailModalOpen(true)
@@ -75,6 +89,10 @@ const FeeDelegationPage = () => {
     if (window.confirm('Are you sure you want to cancel this request?')) {
       cancelRequestMutation.mutate(requestId)
     }
+  }
+
+  const handleProcessRequest = (requestId) => {
+    processRequestMutation.mutate({ requestId })
   }
 
   const getStatusIcon = (status) => {
@@ -222,6 +240,7 @@ const FeeDelegationPage = () => {
               request={request}
               onViewDetails={handleViewDetails}
               onCancel={handleCancelRequest}
+              onProcess={handleProcessRequest}
               isCancelling={cancelRequestMutation.isLoading}
               getStatusIcon={getStatusIcon}
               getStatusBadge={getStatusBadge}
@@ -265,6 +284,7 @@ const RequestCard = ({
   request, 
   onViewDetails, 
   onCancel, 
+  onProcess,
   isCancelling, 
   getStatusIcon, 
   getStatusBadge 
@@ -336,13 +356,21 @@ const RequestCard = ({
           </div>
           <div className="flex items-center space-x-2">
             {currentStatus === 'pending' && (
-              <button
-                onClick={() => onCancel(request.id)}
-                disabled={isCancelling}
-                className="btn-outline btn-sm text-error-600 border-error-300 hover:bg-error-50"
-              >
-                Cancel
-              </button>
+              <>
+                <button
+                  onClick={() => onProcess(request.id)}
+                  className="btn-primary btn-sm"
+                >
+                  Process
+                </button>
+                <button
+                  onClick={() => onCancel(request.id)}
+                  disabled={isCancelling}
+                  className="btn-outline btn-sm text-error-600 border-error-300 hover:bg-error-50"
+                >
+                  Cancel
+                </button>
+              </>
             )}
             <button
               onClick={() => onViewDetails(request)}

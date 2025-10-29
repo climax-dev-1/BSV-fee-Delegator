@@ -404,14 +404,14 @@ class UTXOFanoutService {
       // Check if request has expired
       if (new Date() > new Date(request.expiresAt)) {
         request.status = 'expired';
-        await redisUtils.setex(`fanout:${requestId}`, 3600, request);
+        await redisUtils.set(`fanout:${requestId}`, request);
         throw new ValidationError('Request has expired');
       }
 
       // Update status to processing
       request.status = 'processing';
       request.updatedAt = new Date().toISOString();
-      await redisUtils.setex(`fanout:${requestId}`, 3600, request);
+      await redisUtils.set(`fanout:${requestId}`, request);
 
       const results = [];
       let successCount = 0;
@@ -497,7 +497,7 @@ class UTXOFanoutService {
       request.completedAt = new Date().toISOString();
       request.updatedAt = new Date().toISOString();
 
-      await redisUtils.setex(`fanout:${requestId}`, 7200, request); // Keep for 2 hours
+      await redisUtils.set(`fanout:${requestId}`, request); // Keep for 2 hours
 
       logger.logTransaction(requestId, 'fanout_execution_completed', {
         userId,
@@ -522,7 +522,7 @@ class UTXOFanoutService {
           request.status = 'failed';
           request.error = error.message;
           request.updatedAt = new Date().toISOString();
-          await redisUtils.setex(`fanout:${requestId}`, 3600, request);
+          await redisUtils.set(`fanout:${requestId}`, request);
         }
       } catch (updateError) {
         logger.logError(updateError, { action: 'updateFailedFanoutRequest' });
@@ -841,7 +841,7 @@ class UTXOFanoutService {
       request.cancelledAt = new Date().toISOString();
       request.updatedAt = new Date().toISOString();
 
-      await redisUtils.setex(`fanout:${requestId}`, 3600, request);
+      await redisUtils.set(`fanout:${requestId}`, request);
 
       logger.logTransaction(requestId, 'fanout_request_cancelled', { userId });
 

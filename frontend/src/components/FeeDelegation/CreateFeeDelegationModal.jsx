@@ -1,14 +1,16 @@
 import React, { useState, Fragment } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { XMarkIcon, CurrencyDollarIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline'
-import { useMutation, useQuery } from 'react-query'
+import { useMutation, useQuery, useQueryClient } from 'react-query'
 import { feeDelegationAPI } from '../../services/api'
 import LoadingSpinner from '../UI/LoadingSpinner'
 import toast from 'react-hot-toast'
 
 const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
+  const queryClient = useQueryClient()
   const [formData, setFormData] = useState({
     walletId: '',
+    delegatorWalletId: '',
     outputs: [{ address: '', amount: '' }],
     feeRate: '',
     metadata: {}
@@ -16,12 +18,28 @@ const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
   const [errors, setErrors] = useState({})
   const [feeEstimation, setFeeEstimation] = useState(null)
 
+  const processRequestMutation = useMutation(
+    ({ requestId, userSignedTx }) => feeDelegationAPI.processRequest(requestId, userSignedTx ? { userSignedTx } : {}),
+    {
+      onSuccess: () => {
+        queryClient.invalidateQueries('fee-delegation-requests')
+      },
+      onError: (error) => {
+        toast.error(error.response?.data?.error || 'Failed to process request')
+      }
+    }
+  )
+
   const createRequestMutation = useMutation(
     feeDelegationAPI.createRequest,
     {
       onSuccess: (data) => {
         toast.success('Fee delegation request created successfully!')
-        onSuccess(data.data.request)
+        const createdRequest = data?.data?.data?.request || data?.data?.request || data?.request
+        if (createdRequest?.id) {
+          processRequestMutation.mutate({ requestId: createdRequest.id })
+        }
+        onSuccess(createdRequest)
         handleClose()
       },
       onError: (error) => {
@@ -42,7 +60,7 @@ const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
     }),
     {
       enabled: Boolean(formData.outputs.length > 0 && formData.outputs.some(o => o.address && o.amount)),
-      select: data => data.data.estimation,
+      select: data => data.data.data.estimation,
       onSuccess: (data) => setFeeEstimation(data)
     }
   )
@@ -139,10 +157,13 @@ const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
       walletId: formData.walletId,
       outputs: formData.outputs.map(output => ({
         address: output.address.trim(),
-        amount: Math.floor(parseFloat(output.amount) * 100000000) // Convert to satoshis
+        amount: Math.floor(parseFloat(output.amount) * 100000000)
       })),
       feeRate: formData.feeRate ? parseFloat(formData.feeRate) : undefined,
       metadata: formData.metadata
+    }
+    if (formData.delegatorWalletId) {
+      requestData.delegatorWalletId = formData.delegatorWalletId
     }
 
     createRequestMutation.mutate(requestData)
@@ -151,6 +172,7 @@ const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
   const handleClose = () => {
     setFormData({
       walletId: '',
+      delegatorWalletId: '',
       outputs: [{ address: '', amount: '' }],
       feeRate: '',
       metadata: {}
@@ -247,6 +269,30 @@ const CreateFeeDelegationModal = ({ isOpen, onClose, onSuccess, wallets }) => {
                     {errors.walletId && (
                       <p className="form-error">{errors.walletId}</p>
                     )}
+                  </div>
+
+                  {/* Delegator Wallet Selection (optional) */}
+                  <div>
+                    <label htmlFor="delegatorWalletId" className="form-label">
+                      Delegator Wallet (Fee Payer) — Optional
+                    </label>
+                    <select
+                      id="delegatorWalletId"
+                      name="delegatorWalletId"
+                      className="form-select"
+                      value={formData.delegatorWalletId}
+                      onChange={handleChange}
+                    >
+                      <option value="">Use platform delegator</option>
+                      {wallets.map((wallet) => (
+                        <option key={wallet.id} value={wallet.id}>
+                          {wallet.name} ({(wallet.balance / 100000000).toFixed(8)} BSV)
+                        </option>
+                      ))}
+                    </select>
+                    <p className="form-help">
+                      If selected, this wallet will fund the network fee; the sender wallet only pays outputs.
+                    </p>
                   </div>
 
                   {/* Outputs */}

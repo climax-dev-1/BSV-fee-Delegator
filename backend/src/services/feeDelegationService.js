@@ -43,7 +43,8 @@ class FeeDelegationService {
   async createFeeDelegationRequest(userId, transactionData) {
     try {
       const {
-        walletId,
+        walletId, // sender wallet
+        delegatorWalletId, // optional: fee payer wallet
         outputs,
         feeRate,
         metadata = {}
@@ -67,6 +68,14 @@ class FeeDelegationService {
         throw new NotFoundError('Wallet not found');
       }
 
+      // Validate delegator wallet ownership if provided
+      if (delegatorWalletId) {
+        const delegatorWallet = await walletService.getWallet(delegatorWalletId, userId);
+        if (!delegatorWallet) {
+          throw new NotFoundError('Delegator wallet not found or access denied');
+        }
+      }
+
       // Get wallet UTXOs
       const utxos = await walletService.getWalletUTXOs(walletId);
       if (!utxos || utxos.length === 0) {
@@ -76,21 +85,84 @@ class FeeDelegationService {
       // Calculate total output amount
       const totalOutputAmount = outputs.reduce((sum, output) => sum + output.amount, 0);
 
-      // Select UTXOs for the transaction
-      const selectedUTXOs = this.selectUTXOs(utxos, totalOutputAmount);
-      const totalInputAmount = selectedUTXOs.reduce((sum, utxo) => sum + utxo.value, 0);
+      // Calculate total available funds
+      const totalAvailable = utxos.reduce((sum, utxo) => sum + utxo.value, 0);
 
-      if (totalInputAmount < totalOutputAmount) {
-        throw new BSVError('Insufficient funds', 'INSUFFICIENT_FUNDS');
+      logger.info('Fee delegation request validation', {
+        walletId,
+        delegatorWalletId,
+        totalOutputAmount,
+        totalAvailable,
+        utxoCount: utxos.length,
+        hasDelegator: !!delegatorWalletId
+      });
+
+      // Determine target amount and validate funds
+      let targetAmount;
+      let estimatedFee;
+      let estimatedSize;
+
+      if (delegatorWalletId) {
+        // Delegator pays fee, sender only needs to cover outputs
+        targetAmount = totalOutputAmount;
+        
+        if (totalAvailable < totalOutputAmount) {
+          throw new BSVError(
+            `Insufficient funds for outputs. Available: ${totalAvailable} sats, Required: ${totalOutputAmount} sats`,
+            'INSUFFICIENT_FUNDS'
+          );
+        }
+        
+        // Estimate fee for the request (delegator will pay this)
+        const initialEstimatedSize = this.estimateTransactionSize(utxos.length, outputs.length + 1);
+        estimatedFee = this.calculateTransactionFee(initialEstimatedSize, feeRate);
+      } else {
+        // Sender pays both outputs and fee
+        // Estimate fee with all UTXOs first to get maximum possible fee
+        const maxEstimatedSize = this.estimateTransactionSize(utxos.length, outputs.length + 1);
+        const maxEstimatedFee = this.calculateTransactionFee(maxEstimatedSize, feeRate);
+        targetAmount = totalOutputAmount + maxEstimatedFee;
+
+        if (totalAvailable < targetAmount) {
+          throw new BSVError(
+            `Insufficient funds for transaction and fee. Available: ${totalAvailable} sats, Required: ${targetAmount} sats (outputs: ${totalOutputAmount}, fee: ${maxEstimatedFee})`,
+            'INSUFFICIENT_FUNDS'
+          );
+        }
+        
+        estimatedFee = maxEstimatedFee;
       }
 
-      // Estimate transaction size and fee
-      const estimatedSize = this.estimateTransactionSize(selectedUTXOs.length, outputs.length + 1); // +1 for change
-      const estimatedFee = this.calculateTransactionFee(estimatedSize, feeRate);
+      // Select UTXOs - use as many as needed to cover target amount
+      const selectedUTXOs = this.selectUTXOs(utxos, targetAmount);
+      const totalInputAmount = selectedUTXOs.reduce((sum, utxo) => sum + utxo.value, 0);
 
-      // Check if user has enough funds including fee
-      if (totalInputAmount < totalOutputAmount + estimatedFee) {
-        throw new BSVError('Insufficient funds for transaction and fee', 'INSUFFICIENT_FUNDS');
+      // Recalculate fee with actual selected UTXOs for more accurate estimation
+      const actualEstimatedSize = this.estimateTransactionSize(selectedUTXOs.length, outputs.length + 1);
+      const actualEstimatedFee = this.calculateTransactionFee(actualEstimatedSize, feeRate);
+      estimatedSize = actualEstimatedSize;
+
+      // Final validation with actual fee (only if sender pays fee)
+      if (!delegatorWalletId) {
+        if (totalInputAmount < totalOutputAmount + actualEstimatedFee) {
+          // Need more UTXOs, select again with updated target
+          const updatedSelectedUTXOs = this.selectUTXOs(utxos, totalOutputAmount + actualEstimatedFee);
+          const updatedTotalInput = updatedSelectedUTXOs.reduce((sum, utxo) => sum + utxo.value, 0);
+          
+          if (updatedTotalInput < totalOutputAmount + actualEstimatedFee) {
+            throw new BSVError(
+              `Insufficient funds after fee recalculation. Available: ${updatedTotalInput} sats, Required: ${totalOutputAmount + actualEstimatedFee} sats`,
+              'INSUFFICIENT_FUNDS'
+            );
+          }
+          
+          // Use updated selection
+          selectedUTXOs.length = 0;
+          selectedUTXOs.push(...updatedSelectedUTXOs);
+        }
+        
+        // Use the actual estimated fee
+        estimatedFee = actualEstimatedFee;
       }
 
       // Create fee delegation request
@@ -99,6 +171,7 @@ class FeeDelegationService {
         id: requestId,
         userId,
         walletId,
+        delegatorWalletId: delegatorWalletId || null,
         status: 'pending',
         outputs,
         selectedUTXOs,
@@ -114,12 +187,13 @@ class FeeDelegationService {
       };
 
       // Store the request
-      await redisUtils.setex(`fee_delegation:${requestId}`, 1800, feeDelegationRequest); // 30 minutes
+      await redisUtils.set(`fee_delegation:${requestId}`, feeDelegationRequest); // 30 minutes
       await redisUtils.sadd(`user:${userId}:fee_requests`, requestId);
 
       logger.logTransaction(requestId, 'fee_delegation_request_created', {
         userId,
         walletId,
+        delegatorWalletId: delegatorWalletId || null,
         totalOutputAmount,
         estimatedFee
       });
@@ -146,7 +220,7 @@ class FeeDelegationService {
       // Check if request has expired
       if (new Date() > new Date(request.expiresAt)) {
         request.status = 'expired';
-        await redisUtils.setex(`fee_delegation:${requestId}`, 1800, request);
+        await redisUtils.set(`fee_delegation:${requestId}`, request);
         throw new ValidationError('Request has expired');
       }
 
@@ -176,7 +250,7 @@ class FeeDelegationService {
       request.completedAt = new Date().toISOString();
       request.updatedAt = new Date().toISOString();
 
-      await redisUtils.setex(`fee_delegation:${requestId}`, 3600, request); // Keep for 1 hour
+      await redisUtils.set(`fee_delegation:${requestId}`, request); // Keep for 1 hour
 
       logger.logTransaction(txid, 'fee_delegation_completed', {
         requestId,
@@ -198,7 +272,7 @@ class FeeDelegationService {
           request.status = 'failed';
           request.error = error.message;
           request.updatedAt = new Date().toISOString();
-          await redisUtils.setex(`fee_delegation:${requestId}`, 1800, request);
+          await redisUtils.set(`fee_delegation:${requestId}`, request);
         }
       } catch (updateError) {
         logger.logError(updateError, { action: 'updateFailedRequest' });
@@ -234,7 +308,8 @@ class FeeDelegationService {
       const totalInput = request.totalInputAmount;
       const totalOutput = request.totalOutputAmount;
       const fee = request.estimatedFee;
-      const change = totalInput - totalOutput - fee;
+      // If a delegator wallet is used, the sender's change should not subtract the fee
+      const change = request.delegatorWalletId ? (totalInput - totalOutput) : (totalInput - totalOutput - fee);
 
       if (change > 16) { // Dust limit
         // Generate change address from wallet
@@ -296,6 +371,49 @@ class FeeDelegationService {
   // Add fee payment to transaction
   async addFeePayment(transaction, request) {
     try {
+      // If a delegator wallet is specified, use its UTXOs to fund the fee
+      if (request.delegatorWalletId) {
+        // Get delegator wallet UTXOs from our wallet service (includes privateKey)
+        const delegatorUTXOs = await walletService.getWalletUTXOs(request.delegatorWalletId);
+        if (!delegatorUTXOs || delegatorUTXOs.length === 0) {
+          throw new BSVError('Fee delegator wallet has no UTXOs available');
+        }
+
+        const feeUTXO = delegatorUTXOs.find(utxo => utxo.value >= request.estimatedFee + 16);
+        if (!feeUTXO) {
+          throw new BSVError('Fee delegator has insufficient funds');
+        }
+
+        // Add fee payment input from delegator
+        transaction.from({
+          txId: feeUTXO.tx_hash,
+          outputIndex: feeUTXO.tx_pos,
+          address: feeUTXO.address,
+          script: bsv.Script.buildPublicKeyHashOut(feeUTXO.address).toHex(),
+          satoshis: feeUTXO.value
+        });
+
+        // Add change back to delegator wallet if needed
+        const delegatorChange = feeUTXO.value - request.estimatedFee;
+        if (delegatorChange > 16) {
+          const changeAddress = await walletService.generateNewAddress(request.delegatorWalletId, true);
+          transaction.to(changeAddress.address, delegatorChange);
+        }
+
+        // Set transaction fee
+        transaction.fee(request.estimatedFee);
+
+        // Sign the fee input with delegator's private key for that address
+        if (!feeUTXO.privateKey) {
+          throw new BSVError('Missing delegator private key for selected UTXO');
+        }
+        const delegatorKey = new bsv.PrivateKey(feeUTXO.privateKey, this.network);
+        transaction.sign(delegatorKey);
+
+        return transaction;
+      }
+
+      // Fallback: use configured delegator private key/address
       if (!this.delegatorPrivateKey) {
         throw new BSVError('Fee delegator private key not configured');
       }
@@ -304,20 +422,15 @@ class FeeDelegationService {
       const delegatorAddress = delegatorKey.toAddress(this.network);
 
       // Get delegator UTXOs
-      const delegatorUTXOs = await whatsOnChainService.getAddressUTXOs(delegatorAddress.toString());
-      
-      if (!delegatorUTXOs || delegatorUTXOs.length === 0) {
+      const chainUTXOs = await whatsOnChainService.getAddressUTXOs(delegatorAddress.toString());
+      if (!chainUTXOs || chainUTXOs.length === 0) {
         throw new BSVError('Fee delegator has no UTXOs available');
       }
-
-      // Select UTXO for fee payment
-      const feeUTXO = delegatorUTXOs.find(utxo => utxo.value >= request.estimatedFee + 16); // fee + dust
-      
+      const feeUTXO = chainUTXOs.find(utxo => utxo.value >= request.estimatedFee + 16);
       if (!feeUTXO) {
         throw new BSVError('Fee delegator has insufficient funds');
       }
 
-      // Add fee payment input
       transaction.from({
         txId: feeUTXO.tx_hash,
         outputIndex: feeUTXO.tx_pos,
@@ -326,18 +439,13 @@ class FeeDelegationService {
         satoshis: feeUTXO.value
       });
 
-      // Add change output for delegator if needed
       const delegatorChange = feeUTXO.value - request.estimatedFee;
       if (delegatorChange > 16) {
         transaction.to(delegatorAddress, delegatorChange);
       }
 
-      // Set transaction fee
       transaction.fee(request.estimatedFee);
-
-      // Sign the fee payment input
       transaction.sign(delegatorKey);
-
       return transaction;
     } catch (error) {
       logger.logError(error, { action: 'addFeePayment' });
@@ -457,7 +565,7 @@ class FeeDelegationService {
       request.cancelledAt = new Date().toISOString();
       request.updatedAt = new Date().toISOString();
 
-      await redisUtils.setex(`fee_delegation:${requestId}`, 1800, request);
+      await redisUtils.set(`fee_delegation:${requestId}`, request);
 
       logger.logTransaction(requestId, 'fee_delegation_cancelled', { userId });
 
