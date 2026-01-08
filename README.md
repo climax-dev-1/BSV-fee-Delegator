@@ -90,7 +90,7 @@ The system automatically creates a default admin user on first startup:
 
 ### Development Setup
 
-1. **Clone the repository**
+1. **Clone repository**
    ```bash
    git clone <repository-url>
    cd bsv-fee-delegator-platform
